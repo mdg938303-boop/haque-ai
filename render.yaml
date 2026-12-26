@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: haque-ai
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /ready
+    envVars:
+      - {key: PYTHON_VERSION, value: 3.11.9}
+      - {key: ENVIRONMENT, value: production}
+      - {key: SESSION_HTTPS_ONLY, value: "true"}
+      - {key: SECRET_KEY, generateValue: true}
+      - key: DATABASE_URL
+        fromDatabase: {name: haque-db, property: connectionString}
+      - {key: TOKEN_ENCRYPTION_KEY, sync: false}
+      - {key: ADMIN_EMAIL, sync: false}
+      - {key: PAYMENT_BKASH_NUMBERS, sync: false}
+      - {key: PAYMENT_NAGAD_NUMBERS, sync: false}
+      - {key: PAYMENT_ROCKET_NUMBERS, sync: false}
+      - {key: META_APP_ID, sync: false}
+      - {key: META_APP_SECRET, sync: false}
+      - {key: META_VERIFY_TOKEN, sync: false}
+      - {key: META_REDIRECT_URI, sync: false}
+databases:
+  - name: haque-db
+    plan: free
