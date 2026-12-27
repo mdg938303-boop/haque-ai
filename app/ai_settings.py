@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import UserAISetting, PlatformAISetting
 from app.security import get_current_user
-from app.ai_engine import PROVIDERS, encrypt_secret, decrypt_secret
+from app.ai_engine import PROVIDERS, encrypt_secret, decrypt_secret, resolve_config
+import httpx
 
 router=APIRouter()
 templates=Jinja2Templates(directory="app/templates")
@@ -49,3 +50,27 @@ def admin_ai_save(provider:str=Form("gemini"),model:str=Form("gemini-3.5-flash-l
     row.enabled=(enabled=="yes"); row.updated_at=datetime.now(timezone.utc)
     db.commit()
     return RedirectResponse("/admin/ai-settings?saved=1",303)
+
+
+@router.get("/admin/ai-test")
+async def admin_ai_test(user=Depends(get_current_user),db:Session=Depends(get_db)):
+    """Send one short request and show why AI replies fail. Never returns the key."""
+    admin_only(user)
+    try: provider,model,key,enabled,source=resolve_config(db,user.id)
+    except Exception as e: return {"ok":False,"problem":str(e)[:300]}
+    info={"provider":provider,"model":model,"source":source,"enabled":enabled,"key_saved":bool(key)}
+    if not key or not enabled or provider not in PROVIDERS:
+        return {**info,"ok":False,"problem":"Key is missing, AI is disabled, or provider is wrong"}
+    try:
+        async with httpx.AsyncClient(timeout=35) as client:
+            if provider=="gemini":
+                r=await client.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key":key},json={"contents":[{"role":"user","parts":[{"text":"Say hello"}]}]})
+            else:
+                base="https://api.openai.com/v1" if provider=="openai" else "https://api.groq.com/openai/v1"
+                r=await client.post(base+"/chat/completions",headers={"Authorization":f"Bearer {key}"},
+                    json={"model":model,"messages":[{"role":"user","content":"Say hello"}]})
+    except Exception as e:
+        return {**info,"ok":False,"problem":type(e).__name__}
+    return {**info,"ok":r.status_code==200,"status":r.status_code,
+            "problem":"" if r.status_code==200 else r.text.replace(key,"***")[:600]}
