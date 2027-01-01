@@ -4,7 +4,6 @@ from cryptography.fernet import Fernet
 from sqlalchemy import text
 from app.config import settings
 from app.db import engine
-from app.models import PlatformAISetting
 
 def main():
     errors, warnings = [], []
@@ -31,8 +30,6 @@ def main():
     except Exception as exc:
         errors.append(f"Database connection failed ({type(exc).__name__}).")
     try:
-        with engine.connect() as conn:
-            configured = conn.query if False else None
         # Query through SQLAlchemy text to avoid exposing stored credentials.
         with engine.connect() as conn:
             row = conn.execute(text("SELECT 1 FROM platform_ai_settings WHERE enabled = TRUE AND api_key_ciphertext <> '' LIMIT 1")).first()
