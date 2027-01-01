@@ -108,7 +108,8 @@ def register(name: str = Form(), email: str = Form(), password: str = Form(), db
     email = email.strip().lower()
     if len(password) < 10 or not name.strip(): raise HTTPException(400, "Name and a 10+ character password are required")
     if db.query(User).filter_by(email=email).first(): raise HTTPException(400, "Email already registered")
-    u = User(name=name.strip()[:120], email=email[:255], password_hash=hash_password(password))
+    u = User(name=name.strip()[:120], email=email[:255], password_hash=hash_password(password),
+             role="admin" if email == os.getenv("ADMIN_EMAIL", "").strip().lower() else "customer")
     db.add(u); db.flush(); add_free(db, u.id); db.commit()
     res = go("/dashboard"); create_session(res, u.id); return res
 @app.get("/login")
