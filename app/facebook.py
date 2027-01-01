@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import PageCredential, PageConnection, MetaPageWebhook
+from app.models import PageCredential, PageConnection, MetaPageWebhook, Subscription, Plan, User
 from app.security import get_current_user
 from app.config import settings
 from app.automation import encrypt_token, decrypt_token
@@ -81,6 +81,9 @@ async def facebook_callback(request: Request, code: str = "", state: str = "", e
     oauth_user_id = request.session.pop("fb_oauth_user_id", None)
     if not oauth_user_id:
         raise HTTPException(401, "Please log in and connect your Page again.")
+    account = db.get(User, oauth_user_id)
+    if not account or not account.is_active:
+        raise HTTPException(403, "This HAQUE AI account is unavailable.")
     if error:
         raise HTTPException(400, "Facebook authorization was cancelled or denied.")
     if not expected or not hmac.compare_digest(expected, state):
@@ -112,7 +115,25 @@ async def facebook_callback(request: Request, code: str = "", state: str = "", e
     if pages_status != 200:
         raise HTTPException(502, "Could not retrieve Facebook Pages. Check Page access and Meta permissions.")
 
+    # Enforce the Page limit from the user's currently active subscription.
+    now = datetime.now(timezone.utc)
+    subscriptions = db.query(Subscription).filter_by(
+        user_id=oauth_user_id, status="active"
+    ).order_by(Subscription.id.desc()).all()
+    active_subscription = next(
+        (item for item in subscriptions
+         if not item.ends_at or
+         (item.ends_at if item.ends_at.tzinfo else item.ends_at.replace(tzinfo=timezone.utc)) > now),
+        None,
+    )
+    plan = db.get(Plan, active_subscription.plan_id) if active_subscription else None
+    page_limit = max(1, int(plan.page_limit)) if plan else 1
+    owned_page_ids = {
+        item.page_id for item in db.query(PageCredential).filter_by(user_id=oauth_user_id)
+    }
+
     connected = 0
+    skipped_limit = 0
     subscribe_results = []
     for page in pages_data.get("data", []):
         page_id = str(page.get("id", ""))
@@ -121,6 +142,10 @@ async def facebook_callback(request: Request, code: str = "", state: str = "", e
             continue
         cred = db.query(PageCredential).filter_by(page_id=page_id).first()
         if cred and cred.user_id != oauth_user_id:
+            continue
+        # Existing Pages may refresh their credentials; only new Pages consume a slot.
+        if page_id not in owned_page_ids and len(owned_page_ids) >= page_limit:
+            skipped_limit += 1
             continue
         if cred:
             cred.page_name = page.get("name", "Facebook Page")
@@ -138,6 +163,7 @@ async def facebook_callback(request: Request, code: str = "", state: str = "", e
             conn.page_name = page.get("name", "Facebook Page")
             conn.status = "connected"
         db.flush()
+        owned_page_ids.add(page_id)
         status, result = await subscribe_page(page_id, page_token)
         hook = db.query(MetaPageWebhook).filter_by(page_id=page_id).first()
         if not hook:
@@ -153,7 +179,8 @@ async def facebook_callback(request: Request, code: str = "", state: str = "", e
     request.session["fb_oauth_completed"] = True
     request.session["fb_connected_count"] = connected
     request.session["fb_subscription_results"] = subscribe_results
-    return RedirectResponse("/dashboard?facebook=connected", status_code=303)
+    suffix = f"&skipped_limit={skipped_limit}" if skipped_limit else ""
+    return RedirectResponse(f"/dashboard?facebook=connected{suffix}", status_code=303)
 
 
 @router.get("/facebook/integration-status")
