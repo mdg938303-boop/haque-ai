@@ -206,11 +206,8 @@ async def handle_comment(change:dict, cred:PageCredential, db:Session):
     from app.commerce import CommerceDraft, ProductLead, is_interest_intent, record_product_interest
     sender=str(value.get("from",{}).get("id","")).strip()
     parent=str(value.get("post_id") or value.get("parent_id") or value.get("post",{}).get("id") or "")
-    parent=parent.split("_",1)[0] if parent else ""
     if sender and parent and is_interest_intent(text):
         draft=db.query(CommerceDraft).filter_by(user_id=cred.user_id,meta_post_id=parent,status="published").first()
-        if not draft:
-            draft=db.query(CommerceDraft).filter_by(user_id=cred.user_id,meta_post_id=str(value.get("post_id") or ""),status="published").first()
         if draft:
             record_product_interest(db,cred.user_id,draft.lead_id,f"{cred.page_id}:{sender}","facebook_comment")
     products=db.query(Product).filter_by(user_id=cred.user_id,is_active=True).all()
