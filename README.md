@@ -285,3 +285,22 @@ Current phase limitations:
 - Interest records are currently entered through the Commerce Studio operator form. A future webhook integration must use stable Meta customer IDs and deduplicate events before automatically counting interest.
 - Publishing requires a connected Page, working Meta permissions, a valid token and successful live Graph API access. Test with a Page you own before production use.
 - Product interest is not a purchase commitment. Do not buy stock solely from likes/comments; validate supplier cost, shipping, return terms and actual pre-orders first.
+
+
+## Phase 15 — AI research and Facebook demand tracking
+
+- Added a Commerce Research report table and an owner-triggered AI assessment action for each candidate.
+- Research uses Claude first and Gemini as fallback. It assesses only the supplied product details and clearly states that source URLs, marketplace listings, supplier identities, prices and stock have not been independently fetched or verified.
+- Facebook Page comment events are mapped to a published Commerce Studio post using the exact Meta post ID. Comments that express product intent are recorded against that product.
+- Messenger messages that mention a candidate product and contain an interest signal are recorded against that product.
+- Interest records are deduplicated per workspace, product and Page-scoped customer ID.
+- A Business Notification is created when a product reaches 100 unique interested customers.
+- The existing AI comment/Messenger reply flow remains subject to Meta permissions, platform messaging rules and the configured AI usage limits.
+
+### Important deployment and operational notes
+
+- New database tables are created by the existing SQLAlchemy metadata initialization when the service starts. No existing tables are altered by this phase.
+- Add `CLAUDE_API_KEY` and `GEMINI_API_KEY` to the Render service environment for the research and content fallback.
+- Meta Page webhook delivery requires a valid Meta App secret, configured webhook verify token, connected Page credentials, and successful Page webhook subscription. Verify `/facebook/integration-status` after connecting the Page.
+- The product research action is AI-assisted analysis of operator-supplied candidate information. It is not a marketplace crawler or supplier verification service. Direct marketplace crawling needs approved provider APIs/feeds and their credentials/terms.
+- The 100-customer threshold is a demand signal only. It does not create paid orders, reserve stock or authorize purchasing inventory.
