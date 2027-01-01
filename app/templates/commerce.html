@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Commerce Studio · HAQUE AI{% endblock %}
+{% block content %}
+<section class="dashhead"><div><div class="eyebrow">HAQUE MART · COMMERCE OS</div><h1>Commerce Studio</h1><p>Research candidates, prepare posts, approve before publishing, and measure genuine customer interest.</p></div><a href="/dashboard">← Dashboard</a></section>
+{% if request.query_params.get('added') %}<section class="panel"><p class="success">Product candidate added.</p></section>{% endif %}
+{% if request.query_params.get('draft') %}<section class="panel"><p class="success">AI draft prepared. Review it before approval.</p></section>{% endif %}
+{% if request.query_params.get('approved') %}<section class="panel"><p class="success">Draft approved. Choose a connected Page to publish.</p></section>{% endif %}
+{% if request.query_params.get('published') %}<section class="panel"><p class="success">Meta confirmed the post.</p></section>{% endif %}
+<section class="panel"><h2>Add a product candidate</h2><p>Record candidates found from marketplaces or supplier contacts. Only use product images and details you have permission to use.</p>
+<form method="post" action="/commerce/leads" class="inlineform">
+<label>Product name<input name="title" required maxlength="180" placeholder="Product name"></label>
+<label>Research source<select name="source_type"><option value="marketplace">Marketplace</option><option value="supplier">Supplier</option></select></label>
+<label>Source URL<input name="source_url" type="url" placeholder="https://..."></label>
+<label>Supplier name<input name="supplier_name" placeholder="Optional"></label>
+<label>Estimated cost (BDT)<input name="estimated_cost_bdt" type="number" min="0" value="0"></label>
+<label>Notes / known facts<input name="notes" maxlength="5000" placeholder="Specifications, source notes, supplier details"></label>
+<button class="button">Save candidate</button></form></section>
+<section class="panel"><div class="panelhead"><h2>Product demand pipeline</h2><span>Target: {{target}} unique interested customers</span></div>
+{% if rows %}{% for row in rows %}<article class="panel">
+<div class="panelhead"><div><h2>{{row.lead.title}}</h2><small>{{row.lead.source_type|title}} · {{row.lead.supplier_name or 'Supplier not set'}} · Candidate #{{row.lead.id}}</small></div><span class="status">{{row.lead.status}}</span></div>
+<p>{{row.lead.notes}}</p><p><b>Estimated cost:</b> ৳{{row.lead.estimated_cost_bdt}} · <b>Unique interested:</b> {{row.interest}} / {{target}} · <b>Pre-order interest:</b> {{row.preorder}}</p>
+<div class="meter"><span style="width:{{[100, (row.interest / target * 100)|int]|min}}%"></span></div>
+{% if row.target_reached %}<p class="success">Interest target reached. Validate supplier availability and invite customers to express pre-order interest. This is not a confirmed order.</p>{% endif %}
+<form method="post" action="/commerce/leads/{{row.lead.id}}/draft"><button class="button">Generate AI post draft</button></form>
+{% for draft in row.drafts %}<div class="draft"><p><b>Post draft #{{draft.id}}</b> · <span class="status {{draft.status}}">{{draft.status}}</span></p><pre>{{draft.caption}}</pre>
+{% if draft.status == 'pending_approval' %}<form method="post" action="/commerce/drafts/{{draft.id}}/approve"><button class="button">Approve draft</button></form>{% elif draft.status == 'approved' %}
+<form method="post" action="/commerce/drafts/{{draft.id}}/publish" class="inlineform"><label>Publish to connected Page<select name="page_id" required>{% for p in pages %}<option value="{{p.page_id}}">{{p.page_name}}</option>{% endfor %}</select></label><button class="button" {% if not pages %}disabled{% endif %}>Publish approved post</button></form>
+{% endif %}</div>{% endfor %}
+<form method="post" action="/commerce/leads/{{row.lead.id}}/interest" class="inlineform"><label>Manual unique customer ID<input name="customer_key" required placeholder="Internal ID / customer handle"></label><label>Interest type<select name="interest_type"><option value="interest">Interested</option><option value="preorder">Pre-order interest</option></select></label><button class="button">Record interest</button></form>
+</article>{% endfor %}{% else %}<div class="empty">No product candidates yet. Add the first candidate above.</div>{% endif %}
+</section>
+{% endblock %}
