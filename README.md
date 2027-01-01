@@ -260,3 +260,28 @@ Follow `scripts/RELEASE_CHECKLIST.md` before accepting real customers.
 **Not performed by this ZIP:** no Render deployment, Meta authorization, App Review,
 live webhook delivery, paid AI API call, wallet transfer, or live payment verification.
 These require your accounts, credentials, approvals, and explicit deployment actions.
+
+
+---
+
+# Phase 14 — HAQUE AI COMMERCE OS foundation
+
+Configured product decisions:
+- Product research sources: marketplace and supplier (candidate details are currently entered by the operator; automated source discovery/connectors are not yet implemented).
+- Facebook content: AI-assisted drafts require explicit owner approval before publishing.
+- Demand model: track unique customer interest per product; 100 unique interested customers is a threshold to start a pre-order interest campaign, not proof of paid orders.
+- AI for commerce copy: Claude is attempted first; Gemini is used as fallback. Configure `CLAUDE_API_KEY` and `GEMINI_API_KEY` in Render Environment.
+
+New Commerce Studio routes:
+- `/commerce` — candidate and demand workspace.
+- `POST /commerce/leads` — add a marketplace/supplier candidate.
+- `POST /commerce/leads/{id}/draft` — generate an AI-assisted draft.
+- `POST /commerce/drafts/{id}/approve` — explicit approval step.
+- `POST /commerce/drafts/{id}/publish` — publish an approved text post to a selected connected Page.
+- `POST /commerce/leads/{id}/interest` — record a unique interest or pre-order-interest record.
+
+Current phase limitations:
+- Marketplace/supplier crawling, automatic product image licensing checks, automated comment-to-interest attribution, automatic pre-order messaging and payment/order capture are not implemented in this phase.
+- Interest records are currently entered through the Commerce Studio operator form. A future webhook integration must use stable Meta customer IDs and deduplicate events before automatically counting interest.
+- Publishing requires a connected Page, working Meta permissions, a valid token and successful live Graph API access. Test with a Page you own before production use.
+- Product interest is not a purchase commitment. Do not buy stock solely from likes/comments; validate supplier cost, shipping, return terms and actual pre-orders first.
