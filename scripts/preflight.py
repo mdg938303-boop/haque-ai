@@ -24,6 +24,8 @@ def main():
         errors.append("Meta configuration is incomplete; set App ID, App Secret, Verify Token and Redirect URI together.")
     if not all(meta_values):
         warnings.append("Meta integration is not fully configured; Facebook OAuth/webhooks will not be live.")
+    elif not settings.token_encryption_key:
+        errors.append("Meta is configured but TOKEN_ENCRYPTION_KEY is missing; Page tokens cannot be stored safely.")
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
