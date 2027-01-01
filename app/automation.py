@@ -170,7 +170,8 @@ async def handle_messenger(event:dict, cred:PageCredential, db:Session):
         low=text.lower()
         for lead in leads:
             if lead.title.lower() in low:
-                record_product_interest(db,cred.user_id,lead.id,f"{cred.page_id}:{sender}","messenger")
+                if record_product_interest(db,cred.user_id,lead.id,f"{cred.page_id}:{sender}","messenger"):
+                    db.commit()
                 break
     # Only respond to inbound text events; Meta's messaging policy/window applies.
     products=db.query(Product).filter_by(user_id=cred.user_id,is_active=True).all()
@@ -209,7 +210,8 @@ async def handle_comment(change:dict, cred:PageCredential, db:Session):
     if sender and parent and is_interest_intent(text):
         draft=db.query(CommerceDraft).filter_by(user_id=cred.user_id,meta_post_id=parent,status="published").first()
         if draft:
-            record_product_interest(db,cred.user_id,draft.lead_id,f"{cred.page_id}:{sender}","facebook_comment")
+            if record_product_interest(db,cred.user_id,draft.lead_id,f"{cred.page_id}:{sender}","facebook_comment"):
+                db.commit()
     products=db.query(Product).filter_by(user_id=cred.user_id,is_active=True).all()
     catalogue="\n".join(f"{p.name} | price BDT {p.price_bdt} | stock {p.stock_qty} | {p.description[:300]}" for p in products)
     if not within_plan_limit(db,cred.user_id): return
