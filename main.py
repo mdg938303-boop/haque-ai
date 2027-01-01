@@ -19,6 +19,7 @@ from app.config import settings
 from app.facebook import router as facebook_router
 from app.automation import router as automation_router, decrypt_token, graph_post
 from app.ai_settings import router as ai_router
+from app.commerce import router as commerce_router, ProductLead, CommerceDraft, ProductInterest
 
 prod = settings.environment.lower() == "production"
 if prod and settings.secret_key == "CHANGE_THIS_SECRET_BEFORE_DEPLOY":
@@ -44,7 +45,7 @@ seed()
 app = FastAPI(title="HAQUE AI BUSINESS OS")
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, same_site="lax",
                    https_only=settings.session_https_only, max_age=settings.session_days*86400)
-for r in (facebook_router, automation_router, ai_router): app.include_router(r)
+for r in (facebook_router, automation_router, ai_router, commerce_router): app.include_router(r)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
 attempts = defaultdict(deque)
