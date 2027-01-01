@@ -163,6 +163,15 @@ async def handle_messenger(event:dict, cred:PageCredential, db:Session):
     text=msg.get("text","").strip()
     sender=(event.get("sender") or {}).get("id")
     if not text or not sender or msg.get("is_echo"): return
+    # Record explicit product interest from Messenger only when a candidate is named.
+    from app.commerce import ProductLead, is_interest_intent, record_product_interest
+    if is_interest_intent(text):
+        leads=db.query(ProductLead).filter_by(user_id=cred.user_id).all()
+        low=text.lower()
+        for lead in leads:
+            if lead.title.lower() in low:
+                record_product_interest(db,cred.user_id,lead.id,f"{cred.page_id}:{sender}","messenger")
+                break
     # Only respond to inbound text events; Meta's messaging policy/window applies.
     products=db.query(Product).filter_by(user_id=cred.user_id,is_active=True).all()
     catalogue="\n".join(f"{p.name} | price BDT {p.price_bdt} | stock {p.stock_qty} | {p.description[:300]}" for p in products)
@@ -193,6 +202,17 @@ async def handle_comment(change:dict, cred:PageCredential, db:Session):
     if not comment_id or not text: return
     # Skip comments authored by the Page itself when sender information is available.
     if str(value.get("from",{}).get("id",""))==str(cred.page_id): return
+    # Map a comment to the product attached to its published post; count only explicit intent.
+    from app.commerce import CommerceDraft, ProductLead, is_interest_intent, record_product_interest
+    sender=str(value.get("from",{}).get("id","")).strip()
+    parent=str(value.get("post_id") or value.get("parent_id") or value.get("post",{}).get("id") or "")
+    parent=parent.split("_",1)[0] if parent else ""
+    if sender and parent and is_interest_intent(text):
+        draft=db.query(CommerceDraft).filter_by(user_id=cred.user_id,meta_post_id=parent,status="published").first()
+        if not draft:
+            draft=db.query(CommerceDraft).filter_by(user_id=cred.user_id,meta_post_id=str(value.get("post_id") or ""),status="published").first()
+        if draft:
+            record_product_interest(db,cred.user_id,draft.lead_id,f"{cred.page_id}:{sender}","facebook_comment")
     products=db.query(Product).filter_by(user_id=cred.user_id,is_active=True).all()
     catalogue="\n".join(f"{p.name} | price BDT {p.price_bdt} | stock {p.stock_qty} | {p.description[:300]}" for p in products)
     if not within_plan_limit(db,cred.user_id): return
