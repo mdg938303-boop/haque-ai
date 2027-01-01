@@ -6,6 +6,7 @@
 {% if request.query_params.get('draft') %}<section class="panel"><p class="success">AI draft prepared. Review it before approval.</p></section>{% endif %}
 {% if request.query_params.get('approved') %}<section class="panel"><p class="success">Draft approved. Choose a connected Page to publish.</p></section>{% endif %}
 {% if request.query_params.get('published') %}<section class="panel"><p class="success">Meta confirmed the post.</p></section>{% endif %}
+{% if request.query_params.get('research') %}<section class="panel"><p class="success">AI product research report generated.</p></section>{% endif %}
 <section class="panel"><h2>Add a product candidate</h2><p>Record candidates found from marketplaces or supplier contacts. Only use product images and details you have permission to use.</p>
 <form method="post" action="/commerce/leads" class="inlineform">
 <label>Product name<input name="title" required maxlength="180" placeholder="Product name"></label>
@@ -21,7 +22,11 @@
 <p>{{row.lead.notes}}</p><p><b>Estimated cost:</b> ৳{{row.lead.estimated_cost_bdt}} · <b>Unique interested:</b> {{row.interest}} / {{target}} · <b>Pre-order interest:</b> {{row.preorder}}</p>
 <div class="meter"><span style="width:{{[100, (row.interest / target * 100)|int]|min}}%"></span></div>
 {% if row.target_reached %}<p class="success">Interest target reached. Validate supplier availability and invite customers to express pre-order interest. This is not a confirmed order.</p>{% endif %}
+<div class="inlineform">
+<form method="post" action="/commerce/leads/{{row.lead.id}}/research"><button class="button">Run AI product research</button></form>
 <form method="post" action="/commerce/leads/{{row.lead.id}}/draft"><button class="button">Generate AI post draft</button></form>
+</div>
+{% if row.research %}<div class="draft"><p><b>Latest AI research</b> · Score: {{row.research.score}}/100 · <span class="status {{row.research.recommendation}}">{{row.research.recommendation|upper}}</span></p><pre>{{row.research.report_text}}</pre><small>AI assessment of supplied details only; source URL and supplier were not independently verified.</small></div>{% endif %}
 {% for draft in row.drafts %}<div class="draft"><p><b>Post draft #{{draft.id}}</b> · <span class="status {{draft.status}}">{{draft.status}}</span></p><pre>{{draft.caption}}</pre>
 {% if draft.status == 'pending_approval' %}<form method="post" action="/commerce/drafts/{{draft.id}}/approve"><button class="button">Approve draft</button></form>{% elif draft.status == 'approved' %}
 <form method="post" action="/commerce/drafts/{{draft.id}}/publish" class="inlineform"><label>Publish to connected Page<select name="page_id" required>{% for p in pages %}<option value="{{p.page_id}}">{{p.page_name}}</option>{% endfor %}</select></label><button class="button" {% if not pages %}disabled{% endif %}>Publish approved post</button></form>
