@@ -8,7 +8,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import String, Integer, DateTime, ForeignKey, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, Session
 from app.db import Base, get_db
-from app.models import PageCredential
+from app.models import PageCredential, BusinessNotification
 from app.security import get_current_user
 from app.automation import decrypt_token, graph_post
 
@@ -30,6 +30,17 @@ class ProductLead(Base):
     estimated_cost_bdt: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(30), default="research")
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CommerceResearch(Base):
+    __tablename__ = "commerce_research_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("commerce_product_leads.id"), index=True)
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    recommendation: Mapped[str] = mapped_column(String(40), default="review")
+    report_text: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True), default=now)
 
 class CommerceDraft(Base):
@@ -54,6 +65,60 @@ class ProductInterest(Base):
     interest_type: Mapped[str] = mapped_column(String(30), default="interest")
     channel: Mapped[str] = mapped_column(String(30), default="manual")
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True), default=now)
+
+
+def is_interest_intent(text: str) -> bool:
+    value = (text or "").lower()
+    words = ("interested", "interest", "want", "need", "price", "available", "কিনতে চাই", "আগ্রহী", "দাম", "নিব", "নিতে চাই", "প্রি-অর্ডার", "preorder", "pre-order")
+    return any(word in value for word in words)
+
+def record_product_interest(db: Session, user_id: int, lead_id: int, customer_key: str, channel: str="facebook"):
+    key = (customer_key or "").strip()[:160]
+    if not key:
+        return False
+    existing = db.query(ProductInterest).filter_by(user_id=user_id, lead_id=lead_id, customer_key=key).first()
+    if existing:
+        return False
+    before = db.query(func.count(ProductInterest.id)).filter_by(user_id=user_id, lead_id=lead_id, interest_type="interest").scalar() or 0
+    db.add(ProductInterest(user_id=user_id, lead_id=lead_id, customer_key=key, interest_type="interest", channel=channel[:30]))
+    db.flush()
+    if before < TARGET_INTEREST <= before + 1:
+        lead = db.query(ProductLead).filter_by(id=lead_id, user_id=user_id).first()
+        db.add(BusinessNotification(user_id=user_id, title="Product interest target reached", body=f"{lead.title if lead else 'Product'} reached {TARGET_INTEREST} unique interested customers. Validate supplier terms and pre-orders before buying stock.", kind="commerce"))
+    return True
+
+async def research_product(lead: ProductLead):
+    prompt = ("Act as a cautious Bangladesh ecommerce product analyst. Use ONLY supplied facts. Do not claim you browsed or verified links, prices, supplier legitimacy, demand or availability. "
+      "Write a Bangla report: likely buyers, competition checks, supplier checks, cost risks, next validation steps. End with SCORE: N (0-100) and DECISION: TEST or HOLD. A score is not proof of demand. "
+      f"Candidate: {lead.title}. Source type: {lead.source_type}. Source URL (not fetched): {lead.source_url or 'not supplied'}. Supplier: {lead.supplier_name or 'not supplied'}. Estimated cost BDT: {lead.estimated_cost_bdt}. Notes: {lead.notes[:3000]}")
+    async with httpx.AsyncClient(timeout=35) as client:
+        ck = os.getenv("CLAUDE_API_KEY", "").strip()
+        gk = os.getenv("GEMINI_API_KEY", "").strip()
+        if ck:
+            try:
+                r = await client.post("https://api.anthropic.com/v1/messages", headers={"x-api-key": ck, "anthropic-version": "2023-06-01"}, json={"model": os.getenv("CLAUDE_MODEL", "claude-sonnet-4-20250514"), "max_tokens": 700, "messages": [{"role": "user", "content": prompt}]})
+                if r.status_code == 200:
+                    report = "\n".join(x.get("text", "") for x in r.json().get("content", []) if x.get("type") == "text").strip()
+                    if report:
+                        import re
+                        m = re.search(r"SCORE\s*:\s*(\d{1,3})", report, re.I)
+                        d = re.search(r"DECISION\s*:\s*(TEST|HOLD)", report, re.I)
+                        return max(0, min(100, int(m.group(1)))) if m else 50, "test" if d and d.group(1).lower() == "test" else "hold", report
+            except (httpx.HTTPError, ValueError, KeyError):
+                pass
+        if gk:
+            try:
+                r = await client.post("https://generativelanguage.googleapis.com/v1beta/models/" + os.getenv("GEMINI_MODEL", "gemini-2.5-flash") + ":generateContent", headers={"x-goog-api-key": gk}, json={"contents": [{"parts": [{"text": prompt}]}]})
+                if r.status_code == 200:
+                    report = "\n".join(x.get("text", "") for x in r.json().get("candidates", [{}])[0].get("content", {}).get("parts", []) if x.get("text")).strip()
+                    if report:
+                        import re
+                        m = re.search(r"SCORE\s*:\s*(\d{1,3})", report, re.I)
+                        d = re.search(r"DECISION\s*:\s*(TEST|HOLD)", report, re.I)
+                        return max(0, min(100, int(m.group(1)))) if m else 50, "test" if d and d.group(1).lower() == "test" else "hold", report
+            except (httpx.HTTPError, ValueError, KeyError, IndexError):
+                pass
+    return 0, "hold", "AI research unavailable. Configure Claude/Gemini API keys and retry. No external source has been verified."
 
 async def make_caption(title: str, notes: str) -> str:
     prompt = ("Write a truthful, concise Bangla Facebook product-interest post for HAQUE MART. "
@@ -104,7 +169,8 @@ def commerce_home(request: Request, user=Depends(get_current_user), db: Session=
         interest = db.query(func.count(ProductInterest.id)).filter_by(user_id=user.id, lead_id=lead.id, interest_type="interest").scalar() or 0
         preorder = db.query(func.count(ProductInterest.id)).filter_by(user_id=user.id, lead_id=lead.id, interest_type="preorder").scalar() or 0
         drafts = db.query(CommerceDraft).filter_by(user_id=user.id, lead_id=lead.id).order_by(CommerceDraft.id.desc()).all()
-        rows.append({"lead": lead, "interest": interest, "preorder": preorder, "target_reached": interest >= TARGET_INTEREST, "drafts": drafts})
+        latest_research = db.query(CommerceResearch).filter_by(user_id=user.id, lead_id=lead.id).order_by(CommerceResearch.id.desc()).first()
+        rows.append({"lead": lead, "interest": interest, "preorder": preorder, "target_reached": interest >= TARGET_INTEREST, "drafts": drafts, "research": latest_research})
     pages = db.query(PageCredential).filter_by(user_id=user.id, status="active").all()
     return templates.TemplateResponse("commerce.html", {"request": request, "user": user, "rows": rows, "pages": pages, "target": TARGET_INTEREST})
 
@@ -119,6 +185,15 @@ def add_lead(title: str=Form(), source_type: str=Form("marketplace"), source_url
         estimated_cost_bdt=estimated_cost_bdt, notes=notes.strip()[:5000]))
     db.commit()
     return RedirectResponse("/commerce?added=1", 303)
+
+
+@router.post("/commerce/leads/{lead_id}/research")
+async def run_research(lead_id: int, user=Depends(get_current_user), db: Session=Depends(get_db)):
+    lead = owned_lead(db, lead_id, user.id)
+    score, decision, report = await research_product(lead)
+    db.add(CommerceResearch(user_id=user.id, lead_id=lead.id, score=score, recommendation=decision, report_text=report))
+    db.commit()
+    return RedirectResponse("/commerce?research=done", 303)
 
 @router.post("/commerce/leads/{lead_id}/draft")
 async def create_draft(lead_id: int, user=Depends(get_current_user), db: Session=Depends(get_db)):
