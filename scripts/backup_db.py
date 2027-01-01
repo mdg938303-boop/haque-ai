@@ -30,7 +30,15 @@ def main():
             raise SystemExit("pg_dump is required for PostgreSQL backups. Install PostgreSQL client tools.")
         target = backup_dir / f"haque-ai-{stamp}.dump"
         env = os.environ.copy()
-        env["PGDATABASE"] = url.set(drivername="postgresql").render_as_string(hide_password=False)
+        env.update({
+            "PGHOST": url.host or "",
+            "PGPORT": str(url.port or 5432),
+            "PGUSER": url.username or "",
+            "PGPASSWORD": url.password or "",
+            "PGDATABASE": url.database or "",
+        })
+        if url.query.get("sslmode"):
+            env["PGSSLMODE"] = str(url.query["sslmode"])
         subprocess.run([pg_dump, "--format=custom", "--no-owner", f"--file={target}"], env=env, check=True)
     else:
         raise SystemExit(f"Unsupported database backend: {url.get_backend_name()}")
